@@ -1,0 +1,118 @@
+AI Research & Report Generator
+Beginner development roadmap for the LiveGen AI
+
+This file is a teaching order, not a line-by-line code guide.
+Build the project inside the ai-research-agent folder.
+Each later file depends on the files above it.
+
+
+1. Project setup and virtual environment
+- Create the ai-research-agent folder, then src and tests inside it.
+- You can also run python template.py to create any missing folders and empty files.
+- Create a virtual environment so package installs stay inside this project.
+- Activate the environment before installing anything.
+- Why first: every later step needs a clean Python environment.
+
+
+2. requirements.txt
+- List the packages the app needs: LangGraph, langchain-google-genai, Streamlit, python-dotenv, and pytest.
+- Install them with pip install -r requirements.txt.
+- Why next: state, nodes, graph, the Streamlit page, and the tests all import these packages.
+
+
+3. .env.example, .env, and .gitignore
+- Put the variable names in .env.example: GEMINI_API_KEY and GEMINI_MODEL.
+- Copy those names into .env and add the real API key. Use gemini-2.5-flash as the model.
+- Add .env and venv to .gitignore so secrets and the environment are not committed.
+- Why next: the nodes cannot call the model until the key and model name can be loaded.
+
+
+4. src/state.py
+- Define ResearchState, the shared dictionary that moves through the graph.
+- Include topic, research_plan, draft_report, review_feedback, quality_score, is_quality_approved, human_feedback, human_approved, revision_count, and final_report.
+- Why next: every node reads this state, and the graph is built around it.
+
+
+5. src/prompts.py
+- Write the planning, writing, review, and final-report instructions.
+- Add small helper functions that fill those prompts with the topic, plan, draft, and feedback.
+- Tell the model not to invent citations, statistics, or URLs.
+- Why next: the node functions send these prompts to the model. Prompts do not need the graph yet.
+
+
+6. src/nodes.py
+- Load the .env file and create the chat model from GEMINI_API_KEY and GEMINI_MODEL.
+- Write one function per workflow step:
+  - research_planning_node: ask for 5 to 7 subtopics and save research_plan.
+  - research_writing_node: write or revise the draft and increase revision_count.
+  - ai_review_node: save a score from 1 to 10, feedback, and is_quality_approved when the score is at least 8.
+  - human_feedback_node: pause for a person, then save human_approved and human_feedback.
+  - final_report_node: polish the approved draft into final_report.
+- Why next: graph.py only connects these functions. The nodes must exist first.
+- Dependency: nodes.py uses state.py, prompts.py, and the .env settings.
+
+
+7. LangGraph workflow in src/graph.py
+- Create a StateGraph that uses ResearchState.
+- Add the five nodes, then connect them in this order:
+  - START -> research planning
+  - research planning -> report writing
+  - report writing -> AI review
+  - AI review -> report writing again when the score is below 8 and fewer than 3 drafts exist
+  - AI review -> human review when the score passes, or when 3 drafts have already been written
+  - human review -> report writing when the person requests changes
+  - human review -> final report when the person approves
+  - final report -> END
+- Compile the graph with MemorySaver so a paused run can continue later.
+- Why next: the Streamlit page needs a compiled graph it can start and resume.
+- Dependency: graph.py imports the node functions and ResearchState.
+
+
+8. Human-in-the-loop interrupt and resume
+- In human_feedback_node, call interrupt() so the graph stops and waits.
+- Keep a thread_id for the current run. The checkpointer uses that id to find the saved state.
+- Resume with Command(resume=...) and the same thread_id. Do not start a new graph.
+- On resume, interrupt() returns the person's decision, and the graph continues from that pause.
+- Approval should go to the final report. A revision request should go back to writing, without planning again.
+- Why here: this is part of the graph and the page. Teach it after the nodes and edges exist, and before finishing the Streamlit buttons.
+
+
+9. Streamlit UI in src/app.py
+- Show a topic form, workflow progress, the draft, and the review score.
+- Run the graph only when the user clicks a button. A normal Streamlit rerun should redraw the saved state, not start the research again.
+- Keep the compiled graph and thread_id in session state so the checkpoint survives page reruns.
+- When the graph pauses, show Approve Report and Request Revision.
+- Approve resumes with human approval. Request Revision resumes with the typed feedback.
+- After approval, show the final report and a Download Report button for the Markdown file.
+- Show a clear message when the API key is missing or a Gemini call fails.
+- Why next: the page is the last application file. It depends on graph.py, nodes.py, and the environment settings.
+
+
+10. tests/test_project.py
+- Add pytest tests that use fake model responses, so the tests do not need the API key.
+- Cover state fields, prompts, each node, routing, the rewrite limit, interrupt and resume, and the Streamlit page.
+- Run: python -m pytest -v
+- Why next: tests lock in the behavior after the files above exist.
+- Dependency: the tests import the src files. They should not change application code.
+
+
+11. README.md
+- Explain setup for Windows and macOS, the folder structure, and the LangGraph workflow.
+- Include the Mermaid diagram, interrupt and resume notes, and the fact-check disclaimer.
+- Add the commands to run the app and the tests.
+- Why next: the README describes the finished project, so write it after the code and tests work.
+
+
+12. Final integration and execution
+- From ai-research-agent, activate the virtual environment.
+- Confirm .env has a real key and GEMINI_MODEL=gemini-2.5-flash.
+- Run the tests: python -m pytest -v
+- Start the page: streamlit run src/app.py
+- Walk through one live topic:
+  - start research
+  - wait for human review
+  - refresh once and confirm the same draft is still there
+  - request a revision, then approve
+  - download the Markdown report
+- Check that an empty topic is rejected and that a missing API key shows a friendly error.
+- Why last: this proves the files work together as one classroom demo.
